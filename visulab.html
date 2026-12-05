@@ -176,17 +176,7 @@
   button.danger{color:var(--danger); border-color:var(--danger-bd);}
   button.danger:hover{background:var(--danger-hover);}
 
-  /* Presentation mode */
-  body.presenting header, body.presenting .sidebar, body.presenting #propPanel, body.presenting #hintBar{display:none;}
-  body.presenting .handle{display:none !important;}
-  body.presenting .node{cursor:default;}
-  #exitPresent{position:absolute; top:12px; right:12px; display:none; opacity:.35; border-radius:50%; width:34px; height:34px; justify-content:center; font-size:15px; z-index:20;}
-  #exitPresent:hover{opacity:1;}
-  body.presenting #exitPresent{display:flex;}
-
-  /* Modal provisioning */
-  #provModal{position:fixed; inset:0; background:rgba(20,35,25,.45); display:none; align-items:center; justify-content:center; z-index:60;}
-  #provModal.open{display:flex;}
+  /* Modals */
   .modal-box{background:var(--panel); color:var(--text); border-radius:14px; max-width:640px; width:94%; padding:22px 24px; box-shadow:0 10px 40px rgba(0,0,0,.3);}
   .modal-box h2{font-size:17px; color:var(--green-text); margin-bottom:4px;}
   /* Veeam icon library (palette + picker) */
@@ -205,12 +195,6 @@
   #pickerBody .pal-grid{grid-template-columns:repeat(6,1fr);}
   #pickerModal .lib-search{width:100%; margin:6px 0 0;}
   .modal-sub{font-size:12.5px; color:var(--muted); margin-bottom:14px;}
-  .prov-options{display:flex; gap:12px;}
-  .prov-card{flex:1; border:1.5px solid var(--border); border-radius:10px; padding:14px; cursor:pointer; transition:border-color .12s, background .12s;}
-  .prov-card:hover{border-color:var(--green); background:var(--green-light);}
-  .prov-card{color:var(--text);}
-  .prov-title{font-weight:700; font-size:14px; margin-bottom:6px;}
-  .prov-desc{font-size:12px; color:var(--muted); line-height:1.5;}
   .modal-actions{display:flex; justify-content:flex-end; margin-top:14px;}
 
   /* Toast */
@@ -239,9 +223,6 @@
   <button id="btnExport">⬇ Export</button>
   <button id="btnImport">⬆ Import</button>
   <button id="btnPng" title="Export the diagram as a PNG image">🖼 PNG</button>
-  <button id="btnSvg" class="icon-only" title="Export the diagram as SVG">SVG</button>
-  <button id="btnProv" title="Generate machine provisioning files">🚀 Provisioning</button>
-  <button id="btnPresent" title="Presentation mode: full screen, hidden menus, read-only (Esc to exit)">🎬 Present</button>
   <button id="btnFolder" title="Choose the scenarios working folder">📁 Folder</button>
   <button id="btnTheme" class="icon-only" title="Toggle dark / light mode">🌙</button>
 </header>
@@ -284,7 +265,6 @@
         <g id="overlayLayer"></g>
       </g>
     </svg>
-    <button id="exitPresent" title="Exit presentation mode (Esc)">✕</button>
     <div id="zoomCtrl">
       <button id="btnShowIp" title="Show/hide IP addresses under the captions">IP</button>
       <button id="btnRoute" class="off" title="Smart links: right-angle connectors that go around objects (always on in the Veeam layout)">⤷ Smart links</button>
@@ -300,24 +280,6 @@
     <div id="propBody"><div class="empty">Select an element on the canvas to edit its properties.</div></div>
   </div>
 </main>
-
-<div id="provModal">
-  <div class="modal-box">
-    <h2>🚀 Scenario provisioning</h2>
-    <p id="provSummary" class="modal-sub"></p>
-    <div class="prov-options">
-      <div class="prov-card" id="provAuto">
-        <div class="prov-title">⚙️ Automated deployment</div>
-        <div class="prov-desc">Bash script <b>deploy-*.sh</b> for a KVM/libvirt host: VM creation via virt-install + cloud-init (static IPs, CPU/RAM/disk profiles per role), with confirmation at each step. Windows machines are flagged for manual installation.</div>
-      </div>
-      <div class="prov-card" id="provManual">
-        <div class="prov-title">📋 Manual runbook</div>
-        <div class="prov-desc">Markdown document <b>runbook-*.md</b>: full inventory, link topology, commented deployment steps machine by machine, grouped by zone, with a validation checklist.</div>
-      </div>
-    </div>
-    <div class="modal-actions"><button id="provClose">Close</button></div>
-  </div>
-</div>
 
 <div id="pickerModal">
   <div class="modal-box">
@@ -883,7 +845,7 @@ const CLASSIC2V = {vbr:'veeam-backup-replication-1', proxy:'proxy', repo:'backup
   tapelib:'tape-library', lto:'tape', vbrweb:'web-console', hmcweb:'web-console', console:'vbr-console'};
 const vIconOf = n => (n.vIcon && VEEAM[n.vIcon]) ? n.vIcon : (CLASSIC2V[n.type] && VEEAM[CLASSIC2V[n.type]] ? CLASSIC2V[n.type] : null);
 
-// Veeam icon -> nearest Classic type (so provisioning and the Classic view keep working). Order matters.
+// Veeam icon -> nearest Classic type (so the Classic view keeps working). Order matters.
 const V2C_RULES = [
   [/^veeam (explorer|plug-in|management pack|powered network|product|service|data cloud|updater|kasten|backup for)|^cloud native|^plug-in|^vcsp|^mongodb backup/i, 'generic'],
   [/enterprise manager/i, 'em'], [/^veeam one/i, 'vone'], [/console/i, 'console'], [/^veeam backup & replication/i, 'vbr'],
@@ -1652,7 +1614,7 @@ function linkMarkupV(l, a, b, step, routed){
 
 function refreshNode(n){ renderNode(n); scenario.links.filter(l=>l.from===n.id||l.to===n.id).forEach(renderLink); updateSelectionUI(); }
 /* ================= Canvas interactions ================= */
-let dragging = null, linking = null, panning = null, marquee = null, spaceDown = false, presenting = false;
+let dragging = null, linking = null, panning = null, marquee = null, spaceDown = false;
 let selNodes = new Set();   // multi-selection (node ids)
 
 // Drop from the palette
@@ -1660,7 +1622,6 @@ const wrap = $('#canvasWrap');
 wrap.addEventListener('dragover', e => e.preventDefault());
 wrap.addEventListener('drop', e => {
   e.preventDefault();
-  if(presenting) return;
   const p = svgPoint(e);
   const vi = e.dataTransfer.getData('text/vicon');
   let node;
@@ -1692,7 +1653,6 @@ wrap.addEventListener('drop', e => {
 // Node dragging (Alt+drag = duplicate; a zone carries its content;
 // if the node is part of a multi-selection, the whole group follows)
 function startDragNode(n, e){
-  if(presenting) return; // read-only in presentation mode
   if(e.button!==0 || linking) return;
   if(e.shiftKey){ e.stopPropagation(); return; } // Shift+click: handled on click (toggle)
   e.stopPropagation();
@@ -1760,7 +1720,7 @@ function cancelLinking(){ if(linking){ linking.line.remove(); linking=null; svg.
 // Pan (Space+drag or middle-click) / selection marquee (drag on empty space)
 svg.addEventListener('mousedown', e => {
   if(e.target.closest('.node') || e.target.closest('.link')) return;
-  if(e.button===1 || spaceDown || presenting){ // in presentation: drag = pan the view
+  if(e.button===1 || spaceDown){
     panning = {x:e.clientX, y:e.clientY, vx:view.x, vy:view.y};
     e.preventDefault();
     return;
@@ -1874,7 +1834,6 @@ function zoomFit(){
 // Keyboard
 window.addEventListener('keydown', e => {
   if(e.target.matches('input,textarea,select')) return;
-  if(presenting){ if(e.key==='Escape') setPresent(false); return; }
   const k = e.key.toLowerCase();
   if(e.key===' '){ spaceDown = true; svg.style.cursor='grab'; e.preventDefault(); }
   if((e.key==='Delete'||e.key==='Backspace') && (selected||selNodes.size)){ deleteSelected(); e.preventDefault(); }
@@ -2346,10 +2305,6 @@ function download(name, blob){
   a.href = URL.createObjectURL(blob); a.download = name;
   a.click(); URL.revokeObjectURL(a.href);
 }
-$('#btnSvg').addEventListener('click', () => {
-  const s = buildExportSvg(); if(!s) return;
-  download(slug($('#scenarioName').value)+'.svg', new Blob([s], {type:'image/svg+xml'}));
-});
 $('#btnPng').addEventListener('click', () => {
   const s = buildExportSvg(); if(!s) return;
   const url = URL.createObjectURL(new Blob([s], {type:'image/svg+xml'}));
@@ -2360,199 +2315,8 @@ $('#btnPng').addEventListener('click', () => {
     c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
     c.toBlob(b => { download(slug($('#scenarioName').value)+'.png', b); URL.revokeObjectURL(url); }, 'image/png');
   };
-  img.onerror = () => { URL.revokeObjectURL(url); toast('PNG export failed — try SVG.'); };
+  img.onerror = () => { URL.revokeObjectURL(url); toast('PNG export failed.'); };
   img.src = url;
-});
-
-/* ================= Provisioning (automated script + manual runbook) ================= */
-const MACHINE_TYPES = ['vbr','proxy','repo','vhr','wan','em','vone','agent','server','poste','nas','bdd','stockage','vm','kubernetes','container','database','s3local','tapelib'];
-const HYPER_TYPES = ['esxi','hyperv','pve','ahv','kvm','hyperviseur'];
-// Profiles per role: [vCPU, RAM MB, disk GB]
-const PROFILES = {vbr:[4,8192,100], em:[2,4096,60], vone:[4,8192,80], proxy:[2,4096,50], repo:[2,4096,200], vhr:[4,8192,500],
-                  wan:[2,4096,60], agent:[1,2048,40], server:[2,4096,60], poste:[2,4096,60],
-                  nas:[2,4096,200], bdd:[2,8192,100], stockage:[2,4096,200], s3local:[4,8192,500], tapelib:[2,4096,100],
-                  vm:[2,4096,60], kubernetes:[4,8192,80], container:[1,2048,20], database:[2,8192,100]};
-const machines = () => scenario.nodes.filter(n => MACHINE_TYPES.includes(n.type));
-const hypervisors = () => scenario.nodes.filter(n => HYPER_TYPES.includes(n.type));
-const isWin = n => /win/i.test(n.os||'');
-const prof = n => PROFILES[n.type] || [2,4096,60];
-function zoneOf(n){
-  const zs = scenario.nodes.filter(z => isZone(z) && insideZone(n, z));
-  zs.sort((a,b) => ((a.w||320)*(a.h||220)) - ((b.w||320)*(b.h||220)));
-  return zs[0] || null;
-}
-const hn = s => String(s||'vm').replace(/[^A-Za-z0-9.-]+/g,'-').replace(/^-+|-+$/g,'') || 'vm';
-const nodeName = id => (scenario.nodes.find(n=>n.id===id)||{}).name || '?';
-const today = () => new Date().toLocaleDateString('en-GB');
-
-function genDeployScript(){
-  const ms = machines();
-  const lin = ms.filter(m => !isWin(m)), win = ms.filter(isWin);
-  let s = `#!/usr/bin/env bash
-#===============================================================================
-# deploy-${slug(scenario.name)}.sh — generated by VisuLab on ${today()}
-# Scenario: ${scenario.name}
-#
-# Automated machine deployment on a KVM/libvirt host.
-# Base: Debian cloud image + cloud-init (static IP, user, SSH).
-# Adjust the variables in the CONFIGURATION section before running.
-#
-# Scenario inventory:
-${ms.map(m => `#   - ${m.name.padEnd(18)} ${(m.ip||'(no IP)').padEnd(16)} ${m.role||typeLabel(m)}${m.os?' — '+m.os:''}`).join('\n')}
-#===============================================================================
-set -Eeuo pipefail
-trap 'echo -e "\\033[1;31m[ERROR]\\033[0m line $LINENO — aborting." >&2' ERR
-
-#=== CONFIGURATION (adjust as needed) =================================================
-BRIDGE="br0"                                    # host network bridge
-BASE_IMG="/var/lib/libvirt/images/debian-13-genericcloud-amd64.qcow2"
-IMG_DIR="/var/lib/libvirt/images"
-PREFIX="24"                                     # network prefix
-GATEWAY="192.168.1.254"                         # gateway
-DNS="192.168.1.254"                             # DNS server
-VM_USER="ae-user"                               # user created inside the VMs
-SSH_PUBKEY="$(cat ~/.ssh/id_ed25519.pub 2>/dev/null || cat ~/.ssh/id_rsa.pub 2>/dev/null || echo '')"
-
-#=== FUNCTIONS =================================================================
-log(){  echo -e "\\033[1;32m[+]\\033[0m $*"; }
-warn(){ echo -e "\\033[1;33m[!]\\033[0m $*"; }
-confirm(){ read -rp "$1 [Enter to continue, Ctrl+C to abort] "; }
-
-require(){ command -v "$1" >/dev/null || { warn "missing tool: $1"; exit 1; }; }
-require virt-install; require qemu-img; require cloud-localds
-
-# create_vm NAME IP VCPU RAM_MB DISK_GB "comment"
-create_vm(){
-  local NAME="$1" IP="$2" VCPU="$3" RAM="$4" DISK="$5" DESC="$6"
-  local VM_IMG="$IMG_DIR/$NAME.qcow2" SEED="$IMG_DIR/$NAME-seed.iso"
-
-  if virsh dominfo "$NAME" >/dev/null 2>&1; then
-    warn "$NAME already exists — skipped."
-    return 0
-  fi
-
-  log "[$NAME] disk \${DISK}G (overlay on the base image)"
-  qemu-img create -f qcow2 -b "$BASE_IMG" -F qcow2 "$VM_IMG" "\${DISK}G" >/dev/null
-
-  log "[$NAME] seed cloud-init (IP $IP/$PREFIX, GW $GATEWAY)"
-  local TMP; TMP=$(mktemp -d)
-  cat > "$TMP/user-data" <<EOF
-#cloud-config
-hostname: $NAME
-users:
-  - name: $VM_USER
-    sudo: ALL=(ALL) NOPASSWD:ALL
-    shell: /bin/bash
-    ssh_authorized_keys:
-      - $SSH_PUBKEY
-package_update: true
-EOF
-  cat > "$TMP/network-config" <<EOF
-version: 2
-ethernets:
-  eth0:
-    match: {name: "e*"}
-    addresses: ["$IP/$PREFIX"]
-    gateway4: $GATEWAY
-    nameservers: {addresses: ["$DNS"]}
-EOF
-  cloud-localds --network-config "$TMP/network-config" "$SEED" "$TMP/user-data"
-  rm -rf "$TMP"
-
-  log "[$NAME] creating VM: \${VCPU} vCPU, \${RAM} MB — $DESC"
-  virt-install --name "$NAME" --memory "$RAM" --vcpus "$VCPU" \\
-    --disk "$VM_IMG,bus=virtio" --disk "$SEED,device=cdrom" \\
-    --network "bridge=$BRIDGE,model=virtio" \\
-    --os-variant debian12 --import --noautoconsole >/dev/null
-  log "[$NAME] started — ssh $VM_USER@$IP once cloud-init completes."
-}
-
-#=== DEPLOYMENT ===============================================================
-echo "Scenario: ${scenario.name} — ${lin.length} Linux VM(s) to deploy${win.length?`, ${win.length} Windows machine(s) to handle manually`:''}."
-confirm "Start deployment?"
-`;
-  lin.forEach(m => {
-    const [c,r,d] = prof(m);
-    const z = zoneOf(m);
-    if(!m.ip){
-      s += `\n# --- ${m.name} : NO IP ADDRESS in the scenario — fill it in, then uncomment:\n# create_vm "${hn(m.name)}" "A.B.C.D" ${c} ${r} ${d} "${(m.role||typeLabel(m)).replace(/"/g,'')}"\nwarn "${m.name} skipped: no IP defined in VisuLab."\n`;
-    } else {
-      s += `\n# --- ${m.name} — ${m.role||typeLabel(m)}${z?` (zone: ${z.name})`:''}${m.description?`\n# ${m.description.replace(/\n/g,'\n# ')}`:''}\nconfirm "Create ${m.name} (${m.ip})?"\ncreate_vm "${hn(m.name)}" "${m.ip}" ${c} ${r} ${d} "${(m.role||typeLabel(m)).replace(/"/g,'')}"\n`;
-    }
-  });
-  if(win.length){
-    s += `\n#=== WINDOWS MACHINES (manual installation required) ==========================\n`;
-    win.forEach(m => {
-      const [c,r,d] = prof(m);
-      s += `warn "Create manually: ${m.name} (${m.ip||'IP?'}) — ${m.os} — suggested ${c} vCPU / ${r} MB / ${d} GB. See the runbook."\n`;
-    });
-  }
-  s += `\nlog "Deployment finished. Check: virsh list --all"\nvirsh list --all\n`;
-  return s;
-}
-
-function genRunbook(){
-  const ms = machines(), hs = hypervisors();
-  const zones = scenario.nodes.filter(isZone);
-  let s = `# Runbook — ${scenario.name}\n\n*Generated by VisuLab on ${today()} — manual deployment with commented steps.*\n\n`;
-  s += `## 1. Inventory\n\n| Machine | IP | Role | OS | Description |\n|---|---|---|---|---|\n`;
-  ms.forEach(m => { s += `| **${m.name}** | ${m.ip||'—'} | ${m.role||typeLabel(m)} | ${m.os||'—'} | ${(m.description||'').replace(/\n/g,' ')||'—'} |\n`; });
-  if(hs.length){
-    s += `\n## 2. Prerequisites — hypervisors / hosts\n\n`;
-    hs.forEach(h => { s += `- **${h.name}** (${typeLabel(h)}${h.ip?`, ${h.ip}`:''}): operational, reachable, storage and network ready.${h.description?` ${h.description.replace(/\n/g,' ')}`:''}\n`; });
-  }
-  s += `\n## 3. Topology — links to establish\n\n`;
-  if(scenario.links.length){
-    scenario.links.forEach(l => { s += `- **${nodeName(l.from)}** ${l.arrows==='both'?'↔':'→'} **${nodeName(l.to)}**${l.label?` : ${l.label}`:''}${l.description?` — ${l.description.replace(/\n/g,' ')}`:''}\n`; });
-  } else s += `_No links defined in the scenario._\n`;
-  s += `\n## 4. Machine-by-machine deployment\n`;
-  const groups = new Map();
-  ms.forEach(m => {
-    const z = zoneOf(m), key = z ? z.name : 'No zone';
-    if(!groups.has(key)) groups.set(key, []);
-    groups.get(key).push(m);
-  });
-  let step = 0;
-  groups.forEach((list, zname) => {
-    s += `\n### Zone: ${zname}\n`;
-    list.forEach(m => {
-      step++;
-      const [c,r,d] = prof(m);
-      s += `\n#### 4.${step} ${m.name}${m.ip?` — ${m.ip}`:''}\n\n`;
-      if(m.description) s += `> ${m.description.replace(/\n/g,'\n> ')}\n\n`;
-      s += `1. **Create the machine** on the target hypervisor — suggested sizing: ${c} vCPU, ${Math.round(r/1024)} GB RAM, ${d} GB disk. <!-- adjust to the actual demo workload -->\n`;
-      s += `2. **Install the OS**: ${m.os||'to be defined'}.${isWin(m)?' <!-- Windows ISO + eval license, enable RDP after install -->':' <!-- cloud image + cloud-init possible, see the automated script -->'}\n`;
-      s += `3. **Configure networking**: static IP ${m.ip||'(to be defined)'}, test the gateway and DNS. <!-- ping GW, ping DNS, name resolution -->\n`;
-      s += `4. **Configure the role**: ${m.role||typeLabel(m)}. <!-- component installation, service accounts, local firewall -->\n`;
-      const lks = scenario.links.filter(l=>l.from===m.id||l.to===m.id);
-      if(lks.length) s += `5. **Validate the flows**: ${lks.map(l=>`${nodeName(l.from)}→${nodeName(l.to)}${l.label?` (${l.label})`:''}`).join(', ')}. <!-- port test / application connection -->\n`;
-    });
-  });
-  s += `\n## 5. Final checklist\n\n`;
-  ms.forEach(m => { s += `- [ ] ${m.name}: reachable${m.ip?` at ${m.ip}`:''}, role "${m.role||typeLabel(m)}" operational\n`; });
-  scenario.links.forEach(l => { s += `- [ ] Flow ${nodeName(l.from)} → ${nodeName(l.to)}${l.label?` (${l.label})`:''} validated\n`; });
-  return s;
-}
-
-$('#btnProv').addEventListener('click', () => {
-  const ms = machines();
-  if(!ms.length){ toast('No machines in the scenario — add elements (VBR, server…) first.'); return; }
-  const noIp = ms.filter(m=>!m.ip).length;
-  $('#provSummary').textContent = `${ms.length} machine(s) detected, ${scenario.links.length} link(s)` +
-    (noIp ? ` — ⚠ ${noIp} machine(s) without an IP address` : '') + '.';
-  $('#provModal').classList.add('open');
-});
-$('#provClose').addEventListener('click', () => $('#provModal').classList.remove('open'));
-$('#provModal').addEventListener('click', e => { if(e.target.id==='provModal') $('#provModal').classList.remove('open'); });
-$('#provAuto').addEventListener('click', () => {
-  download(`deploy-${slug(scenario.name)}.sh`, new Blob([genDeployScript()], {type:'text/x-shellscript'}));
-  toast('Script generated — chmod +x, then run it on the KVM host.');
-  $('#provModal').classList.remove('open');
-});
-$('#provManual').addEventListener('click', () => {
-  download(`runbook-${slug(scenario.name)}.md`, new Blob([genRunbook()], {type:'text/markdown'}));
-  toast('Runbook generated — commented steps in Markdown.');
-  $('#provModal').classList.remove('open');
 });
 
 $('#btnImport').addEventListener('click', () => $('#fileInput').click());
@@ -2598,26 +2362,6 @@ function updateFolderHint(){
   else if(dirHandle && window._needPerm) h.innerHTML = `Remembered folder: <b>${esc(dirName||'?')}/</b> — click <b>↻</b> to re-authorize access (the browser asks after each reload).`;
   else h.innerHTML = 'Click <b>📁 Folder</b> and choose your working folder (e.g. VisuLab/scenarios): JSON files will be saved there directly.';
 }
-
-/* ================= Presentation mode ================= */
-function setPresent(on){
-  presenting = on;
-  document.body.classList.toggle('presenting', on);
-  cancelLinking(); select(null);
-  if(on){
-    document.documentElement.requestFullscreen?.().catch(()=>{});
-    setTimeout(zoomFit, 150); // after entering full screen
-    toast('Presentation mode — Esc to exit, drag to pan, wheel to zoom');
-  } else {
-    if(document.fullscreenElement) document.exitFullscreen?.().catch(()=>{});
-    zoomFit();
-  }
-}
-$('#btnPresent').addEventListener('click', () => setPresent(true));
-$('#exitPresent').addEventListener('click', () => setPresent(false));
-document.addEventListener('fullscreenchange', () => {
-  if(!document.fullscreenElement && presenting) setPresent(false); // Esc in full screen = exit
-});
 
 /* ================= Privacy mode (screen sharing) ================= */
 function setPrivacy(on){

@@ -12,13 +12,13 @@ Open `visulab.html` in Chrome or Edge (single file, no installation, no dependen
 - **Properties**: name, IP, role, OS, description, colors (right panel).
 - **Multi-select**: marquee drag or Shift+click, then align/distribute.
 - **Scenarios**: 📁 button to pick a working folder; direct JSON save (`Ctrl+S`), history in the left column, import/export.
-- **Presentation**: full-screen read-only mode (🎬), privacy mode (👁).
-- **Exports**: PNG/SVG image, and 🚀 Provisioning → KVM/libvirt bash script (cloud-init) or a detailed Markdown runbook.
+- **Privacy mode** (👁): hides the scenario list while screen sharing.
+- **Export**: PNG image of the diagram.
 
 ## Layouts & dark mode
 
 - **Classic | Veeam** switch (header): same scenario, two renderings. *Veeam* follows the Technical Diagrams guideline (Veeam Technical Icons, right-angle 1 pt connectors, areas with 3 styles, numbered steps, captions under icons).
-- Scenario JSON files are interchangeable between both views: `type` is always a Classic type, the optional `vIcon` holds the exact Veeam icon, and `view` remembers the last layout. Provisioning works from either view.
+- Scenario JSON files are interchangeable between both views: `type` is always a Classic type, the optional `vIcon` holds the exact Veeam icon, and `view` remembers the last layout.
 - 🌙/☀️ button: dark mode for the whole application (exports are always rendered in light).
 
 ## Veeam icons — ownership notice

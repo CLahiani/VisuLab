@@ -6,8 +6,5 @@
 # Scenarios: never versioned (potentially sensitive demo data — IPs, machine names, customers)
 scenarios/
 
-# Generated outputs (provisioning & image exports)
-deploy-*.sh
-runbook-*.md
+# Generated outputs (image exports)
 *.png
-*.svg
