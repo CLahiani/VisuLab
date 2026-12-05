@@ -126,6 +126,9 @@
   #btnShowIp{display:none; font-size:11.5px;}
   body[data-layout=veeam] #btnShowIp{display:inline-flex;}
   #btnShowIp.off{opacity:.55; text-decoration:line-through;}
+  #btnRoute{font-size:11.5px;}
+  body[data-layout=veeam] #btnRoute{display:none;}
+  #btnRoute.off{opacity:.55;}
   #zoomCtrl{z-index:5;}
   #hintBar{max-width:calc(100% - 250px); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
   #hintBar{position:absolute; bottom:14px; left:14px; font-size:11.5px; color:var(--muted); background:var(--overlay); padding:5px 10px; border-radius:7px; border:1px solid var(--border); pointer-events:none;}
@@ -284,6 +287,7 @@
     <button id="exitPresent" title="Exit presentation mode (Esc)">✕</button>
     <div id="zoomCtrl">
       <button id="btnShowIp" title="Show/hide IP addresses under the captions">IP</button>
+      <button id="btnRoute" class="off" title="Smart links: right-angle connectors that go around objects (always on in the Veeam layout)">⤷ Smart links</button>
       <button id="zoomOut">−</button>
       <button id="zoomFit" title="Fit view">⤢</button>
       <button id="zoomIn">+</button>
@@ -747,6 +751,7 @@ let showIp = true;            // Veeam layout: show IP under captions
    nodes[]: {id,type,x,y,name,ip,role,os,description,color,[vIcon],[w,h],[areaStyle]}
    links[]: {id,from,to,label,description,style,arrows,color,[step]}
    view:    last layout used ('classic'|'veeam') — either view can open any file.
+   routing: 'smart' | 'straight' (optional, Classic layout; the Veeam layout always uses smart links).
    `type` is always a Classic type, `vIcon` (optional) is a Veeam Technical Icons id. */
 function newScenario(name){
   return {app:'visulab', version:2, view:layout, name:name||'New scenario',
@@ -1075,7 +1080,10 @@ function nodeCenter(n){ return {x:n.x, y:n.y}; }
 function renderAll(){
   nodesLayer.innerHTML = ''; linksLayer.innerHTML = ''; zonesLayer.innerHTML = '';
   scenario.nodes.filter(isZone).forEach(renderNode);
-  scenario.links.forEach(renderLink);
+  syncRouteBtn();
+  if(useSmart()) routeAll();
+  routeQuiet = true;
+  try{ scenario.links.forEach(renderLink); } finally { routeQuiet = false; }
   scenario.nodes.filter(n=>!isZone(n)).forEach(renderNode);
   updateSelectionUI();
 }
@@ -1237,8 +1245,16 @@ function renderLink(l){
   g.setAttribute('class','link'); g.dataset.id = l.id;
   const step = String(l.step||'').trim();
   const title = l.description ? `<title>${esc(l.description)}</title>` : '';
+  const smart = useSmart(), rpts = smart ? routeCache.get(l.id) : null;
   if(layout === 'veeam'){
-    g.innerHTML = title + linkMarkupV(l, a, b, step);
+    g.innerHTML = title + linkMarkupV(l, a, b, step, rpts);
+  } else if(rpts){
+    const d = ptsPath(rpts);
+    const dash = l.style==='dashed' ? 'stroke-dasharray="7 5"' : '';
+    const m1 = l.arrows==='both' ? 'marker-start="url(#arrow)"' : '';
+    const m2 = (l.arrows==='one'||l.arrows==='both') ? 'marker-end="url(#arrow)"' : '';
+    g.innerHTML = title + `<path class="link-hit" d="${d}"/>
+    <path class="link-line" d="${d}" stroke="${dispColor(l.color)}" stroke-width="2.2" fill="none" stroke-linejoin="round" ${dash} ${m1} ${m2}/>` + routedLabel(rpts, l.label, step, 'link-label');
   } else {
     const p1 = edgePoint(nodeCenter(a), nodeCenter(b), a);
     const p2 = edgePoint(nodeCenter(b), nodeCenter(a), b);
@@ -1253,7 +1269,337 @@ function renderLink(l){
   }
   g.addEventListener('click', e => { e.stopPropagation(); select('link', l.id); });
   linksLayer.appendChild(g);
+  if(smart && !routeQuiet) scheduleRoute();
 }
+
+/* ================= Smart routing: obstacle-avoiding right-angle connectors =================
+   Used in the Veeam layout, and in the Classic layout when scenario.routing === 'smart'.
+   Pass 1 routes every link on a rectilinear grid (A*, cost = length + bends + crossings + overlaps)
+   to choose which side of each object it uses; pass 2 spreads the links sharing a side and routes
+   them again from those fixed ports. Routes are cached and recomputed only when geometry changes. */
+const RT = {M:12, STEP:24, BEND:25, CROSS:500, OVER:600, OVER1:300, PAD:120};
+const RDX = [1,-1,0,0], RDY = [0,0,1,-1], ROPP = [1,0,3,2];   // dirs: 0 right, 1 left, 2 down, 3 up
+const RSIDE_DIR = {R:0, L:1, B:2, T:3};
+let routeCache = new Map(), routeSig = '', routeRaf = 0, routeQuiet = false;
+
+function useSmart(){ return layout === 'veeam' || scenario.routing === 'smart'; }
+
+// Geometry of an object for routing: attach box (L,R,T,B), spread range (sx,sy), obstacles
+function rBody(n){
+  const x = n.x, y = n.y, V = layout === 'veeam', len = s => String(s||'').length;
+  if(isZone(n)){
+    const w = n.w||320, h = n.h||220, L = x-w/2, R = x+w/2, T = y-h/2, B = y+h/2;
+    const title = V ? {x1:x-len(n.name)*3.8-10, y1:T-12, x2:x+len(n.name)*3.8+10, y2:T+12}
+                    : {x1:L+6, y1:T+4, x2:L+18+len(n.name)*7.5, y2:T+40};
+    return {L,R,T,B, cx:x, cy:y, sx:w*0.3, sy:h*0.3, obs:[title]};
+  }
+  if(n.type === 'texte'){
+    const hw = len(n.name)*(V?3.8:4.9) + 6;
+    return {L:x-hw, R:x+hw, T:y-14, B:y+12, cx:x, cy:y, sx:hw*0.5, sy:6, obs:[{x1:x-hw, y1:y-14, x2:x+hw, y2:y+12}]};
+  }
+  if(SHAPE_TYPES.includes(n.type)){
+    const r = V ? 32 : 34;
+    return {L:x-r, R:x+r, T:y-r, B:y+r, cx:x, cy:y, sx:r*0.7, sy:r*0.7, obs:[{x1:x-r, y1:y-r, x2:x+r, y2:y+r}]};
+  }
+  let hw, hh, capB, capHW;
+  if(V){
+    const d = vDims(n), lines = wrapCaption(n.name);
+    hw = d.w/2; hh = d.h/2;
+    capB = y + hh + 8 + lines.length*14 + ((showIp && n.ip) ? 14 : 0);
+    capHW = Math.max(0, ...lines.map(s => s.length)) * 3.4;
+  } else {
+    hw = NODE_W/2; hh = NODE_H/2;
+    capB = y + hh + (n.ip ? 36 : 22);
+    capHW = Math.max(len(n.name)*3.6, len(n.ip)*3.3);
+  }
+  const obs = [{x1:x-hw, y1:y-hh, x2:x+hw, y2:y+hh}];
+  if(capHW > 0) obs.push({x1:x-capHW, y1:y+hh, x2:x+capHW, y2:capB});
+  return {L:x-hw, R:x+hw, T:y-hh, B:capB, cx:x, cy:y, sx:hw*0.75, sy:hh*0.7, obs};
+}
+function rPort(b, side, off){
+  off = off||0;
+  if(side === 'L') return [b.L, b.cy+off];
+  if(side === 'R') return [b.R, b.cy+off];
+  if(side === 'T') return [b.cx+off, b.T];
+  return [b.cx+off, b.B];
+}
+function rStub(p, side){ const d = RSIDE_DIR[side]; return [p[0]+RDX[d]*RT.M, p[1]+RDY[d]*RT.M]; }
+
+function rLower(a, v){ let lo = 0, hi = a.length; while(lo < hi){ const m = (lo+hi)>>1; if(a[m] < v) lo = m+1; else hi = m; } return lo; }
+const r10 = v => Math.round(v*10)/10;   // grid coordinates are kept to 0.1 px so equal values match exactly
+function rUniq(arr){ arr = arr.map(r10).sort((p,q)=>p-q); const out = []; arr.forEach(v => { if(!out.length || v - out[out.length-1] > 0.05) out.push(v); }); return out; }
+
+// Rectilinear grid: regular lines + obstacle edges + port/stub coordinates
+function rGrid(bodies, extra){
+  const E = 0.01, M = RT.M;
+  const rects = [];
+  let x1 = Infinity, y1 = Infinity, x2 = -Infinity, y2 = -Infinity;
+  bodies.forEach(b => {
+    x1 = Math.min(x1, b.L); x2 = Math.max(x2, b.R); y1 = Math.min(y1, b.T); y2 = Math.max(y2, b.B);
+    b.obs.forEach(o => rects.push({x1:r10(o.x1-M), y1:r10(o.y1-M), x2:r10(o.x2+M), y2:r10(o.y2+M)}));
+  });
+  x1 -= RT.PAD; y1 -= RT.PAD; x2 += RT.PAD; y2 += RT.PAD;
+  const xs = [], ys = [];
+  for(let v = Math.floor(x1/RT.STEP)*RT.STEP; v <= x2; v += RT.STEP) xs.push(v);
+  for(let v = Math.floor(y1/RT.STEP)*RT.STEP; v <= y2; v += RT.STEP) ys.push(v);
+  rects.forEach(r => { xs.push(r.x1, r.x2); ys.push(r.y1, r.y2); });
+  extra.forEach(p => { xs.push(p[0]); ys.push(p[1]); });
+  const G = {xs:rUniq(xs), ys:rUniq(ys)};
+  const NX = G.NX = G.xs.length, NY = G.NY = G.ys.length;
+  G.blk = new Uint8Array(NX*NY); G.hBlk = new Uint8Array(NX*NY); G.vBlk = new Uint8Array(NX*NY);
+  rects.forEach(r => {
+    const i0 = rLower(G.xs, r.x1+E), i1 = rLower(G.xs, r.x2-E);        // xs strictly inside: [i0, i1)
+    const j0 = rLower(G.ys, r.y1+E), j1 = rLower(G.ys, r.y2-E);
+    for(let j = j0; j < j1; j++){
+      for(let i = i0; i < i1; i++) G.blk[j*NX+i] = 1;
+      for(let i = Math.max(0, i0-1); i < i1 && i < NX-1; i++) G.hBlk[j*NX+i] = 1;   // edge i→i+1 crosses the rect
+    }
+    for(let i = i0; i < i1; i++)
+      for(let j = Math.max(0, j0-1); j < j1 && j < NY-1; j++) G.vBlk[j*NX+i] = 1;
+  });
+  G.eH = new Uint16Array(NX*NY); G.eV = new Uint16Array(NX*NY);   // links using edge idx→idx+1 / idx→idx+NX
+  G.gs = new Float64Array(NX*NY*4); G.prev = new Int32Array(NX*NY*4); G.stamp = new Int32Array(NX*NY*4); G.gen = 0;
+  return G;
+}
+function rIdx(G, p){
+  const x = r10(p[0]), y = r10(p[1]), i = rLower(G.xs, x-0.05), j = rLower(G.ys, y-0.05);
+  if(i >= G.NX || j >= G.NY || Math.abs(G.xs[i]-x) > 0.05 || Math.abs(G.ys[j]-y) > 0.05) return -1;
+  return j*G.NX + i;
+}
+
+// A* over (grid point, direction). starts: [{idx,dir,tag}], goals: [{idx,dir,tag}] (dir = direction into the object)
+function rSearch(G, starts, goals){
+  const NX = G.NX, NY = G.NY, xs = G.xs, ys = G.ys, gen = ++G.gen, gs = G.gs, prev = G.prev, stamp = G.stamp;
+  const gx = goals.filter(g => g.idx >= 0).map(g => xs[g.idx % NX]), gy = goals.filter(g => g.idx >= 0).map(g => ys[(g.idx/NX)|0]);
+  const ng = gx.length;
+  const h = idx => { const x = xs[idx % NX], y = ys[(idx/NX)|0]; let m = Infinity;
+    for(let k = 0; k < ng; k++){ const v = Math.abs(gx[k]-x) + Math.abs(gy[k]-y); if(v < m) m = v; } return m; };
+  // binary heap on typed arrays
+  let cap = 4096, hk = new Float64Array(cap), hv = new Int32Array(cap), hn = 0;
+  const push = (f, st) => {
+    if(hn === cap){ cap *= 2; const k2 = new Float64Array(cap), v2 = new Int32Array(cap); k2.set(hk); v2.set(hv); hk = k2; hv = v2; }
+    let i = hn++;
+    while(i > 0){ const p = (i-1) >> 1; if(hk[p] <= f) break; hk[i] = hk[p]; hv[i] = hv[p]; i = p; }
+    hk[i] = f; hv[i] = st;
+  };
+  const pop = () => {
+    const top = hv[0], lk = hk[--hn], lv = hv[hn];
+    let i = 0;
+    for(;;){ const a = 2*i+1; if(a >= hn) break; const b = a+1, m = (b < hn && hk[b] < hk[a]) ? b : a;
+      if(hk[m] >= lk) break; hk[i] = hk[m]; hv[i] = hv[m]; i = m; }
+    hk[i] = lk; hv[i] = lv;
+    return top;
+  };
+  starts.forEach(s => { if(s.idx < 0 || G.blk[s.idx]) return; const st = s.idx*4+s.dir; stamp[st] = gen; gs[st] = 0; prev[st] = -1; push(h(s.idx), st); });
+  const goalAt = new Map(); goals.forEach(g => { if(g.idx >= 0) goalAt.set(g.idx, g); });
+  const eH = G.eH, eV = G.eV, blk = G.blk, hBlk = G.hBlk, vBlk = G.vBlk, BEND = RT.BEND, CROSS = RT.CROSS, OVER = G.over ?? RT.OVER;
+  let best = Infinity, bestState = -1, bestGoal = null, guard = 0;
+  while(hn && guard++ < 300000){
+    const f = hk[0]; if(f >= best) break;
+    const st = pop(), idx = st >> 2, d = st & 3, g = gs[st];
+    if(f > g + h(idx) + 1e-6) continue;   // stale heap entry
+    if(goalAt.size){ const gg = goalAt.get(idx);
+      if(gg && d !== ROPP[gg.dir]){ const c = g + (d === gg.dir ? 0 : BEND); if(c < best){ best = c; bestState = st; bestGoal = gg; } } }
+    const i = idx % NX, j = (idx/NX)|0;
+    for(let nd = 0; nd < 4; nd++){
+      if(nd === ROPP[d]) continue;
+      let nidx, len;
+      if(nd === 0){ if(i+1 >= NX || hBlk[idx]) continue; nidx = idx+1; len = xs[i+1]-xs[i]; }
+      else if(nd === 1){ if(i === 0 || hBlk[idx-1]) continue; nidx = idx-1; len = xs[i]-xs[i-1]; }
+      else if(nd === 2){ if(j+1 >= NY || vBlk[idx]) continue; nidx = idx+NX; len = ys[j+1]-ys[j]; }
+      else { if(j === 0 || vBlk[idx-NX]) continue; nidx = idx-NX; len = ys[j]-ys[j-1]; }
+      if(blk[nidx]) continue;
+      let c = g + len + (nd !== d ? BEND : 0);
+      // overlap = sharing this edge; crossing = another link goes straight through the next point
+      const ni = nidx % NX, nj = (nidx/NX)|0;
+      if(nd < 2){
+        if(eH[nd === 0 ? idx : nidx]) c += OVER;
+        if(nj > 0 && nj < NY-1 && eV[nidx-NX] && eV[nidx]) c += CROSS;
+      } else {
+        if(eV[nd === 2 ? idx : nidx]) c += OVER;
+        if(ni > 0 && ni < NX-1 && eH[nidx-1] && eH[nidx]) c += CROSS;
+      }
+      const ns = nidx*4 + nd;
+      if(stamp[ns] === gen && gs[ns] <= c) continue;
+      stamp[ns] = gen; gs[ns] = c; prev[ns] = st; push(c + h(nidx), ns);
+    }
+  }
+  if(bestState < 0) return null;
+  const cells = [];
+  for(let s = bestState; s >= 0; s = prev[s]) cells.push(s >> 2);
+  cells.reverse();
+  const startTag = starts.find(s => s.idx === cells[0])?.tag;
+  return {cells, startTag, goalTag:bestGoal.tag, cost:best};
+}
+function rUnmark(G, cells){ rMark(G, cells, -1); }
+// Path cells including the object ports, so the short stub segments count as occupied too
+function rWithPorts(G, cells, pa, pb){
+  const NX = G.NX;
+  const walk = (from, to) => {   // grid cells from `from` (excluded) to `to` (included) along a row or column
+    const out = []; if(from < 0 || to < 0 || from === to) return out;
+    const sameCol = from % NX === to % NX, sameRow = ((from/NX)|0) === ((to/NX)|0);
+    if(!sameCol && !sameRow) return [to];
+    const s = (sameCol ? NX : 1) * (to > from ? 1 : -1);
+    for(let c = from + s; ; c += s){ out.push(c); if(c === to) break; }
+    return out;
+  };
+  const a = rIdx(G, pa), b = rIdx(G, pb);
+  return [...(a >= 0 ? [a, ...walk(a, cells[0]).slice(0, -1)] : []), ...cells, ...walk(cells[cells.length-1], b)];
+}
+function rMark(G, cells, v){
+  v = v || 1;
+  for(let k = 1; k < cells.length; k++){
+    const a = cells[k-1], b = cells[k];
+    ((a % G.NX === b % G.NX) ? G.eV : G.eH)[Math.min(a, b)] += v;
+  }
+}
+function rSimplify(pts){
+  const out = [];
+  pts.forEach(p => {
+    if(out.length && Math.abs(out[out.length-1][0]-p[0]) < 0.5 && Math.abs(out[out.length-1][1]-p[1]) < 0.5) return;
+    out.push(p);
+    while(out.length >= 3){
+      const [a, b, c] = out.slice(-3);
+      if((Math.abs(a[0]-b[0]) < 0.5 && Math.abs(b[0]-c[0]) < 0.5) || (Math.abs(a[1]-b[1]) < 0.5 && Math.abs(b[1]-c[1]) < 0.5)) out.splice(out.length-2, 1);
+      else break;
+    }
+  });
+  return out;
+}
+
+function routeAll(){
+  const nodes = scenario.nodes, byId = new Map(nodes.map(n => [n.id, n]));
+  const links = scenario.links.filter(l => l.from !== l.to && byId.has(l.from) && byId.has(l.to));
+  const sig = layout + '|' + showIp + '|' + JSON.stringify(nodes.map(n => [n.id, n.type, n.x, n.y, n.w, n.h, n.name, n.ip, n.vIcon]))
+            + JSON.stringify(links.map(l => [l.id, l.from, l.to]));
+  if(sig === routeSig) return;
+  routeSig = sig; routeCache = new Map();
+  if(!links.length) return;
+  const bodies = new Map(nodes.map(n => [n.id, rBody(n)]));
+  const SIDES = ['L','R','T','B'];
+  const order = links.slice().sort((p, q) => {
+    const d = l => { const a = byId.get(l.from), b = byId.get(l.to); return Math.abs(a.x-b.x) + Math.abs(a.y-b.y); };
+    return d(p) - d(q);
+  });
+  const toPts = (G, cells, p0, p1) => rSimplify([p0, ...cells.map(c => [G.xs[c % G.NX], G.ys[(c / G.NX)|0]]), p1]);
+
+  // Pass 1: free choice of sides
+  const extra1 = [];
+  bodies.forEach(b => SIDES.forEach(s => { const p = rPort(b, s); extra1.push(p, rStub(p, s)); }));
+  const G1 = rGrid([...bodies.values()], extra1);
+  G1.over = RT.OVER1;   // pass 1: links sharing a side still use one port, pass 2 spreads them
+  const pick = new Map(), cells1 = new Map();
+  const route1 = l => {
+    const A = bodies.get(l.from), B = bodies.get(l.to);
+    const starts = SIDES.map(s => ({idx:rIdx(G1, rStub(rPort(A, s), s)), dir:RSIDE_DIR[s], tag:s}));
+    const goals  = SIDES.map(s => ({idx:rIdx(G1, rStub(rPort(B, s), s)), dir:ROPP[RSIDE_DIR[s]], tag:s}));
+    const r = rSearch(G1, starts, goals);
+    if(!r) return false;
+    const mc = rWithPorts(G1, r.cells, rPort(A, r.startTag), rPort(B, r.goalTag));
+    rMark(G1, mc); cells1.set(l.id, mc);
+    pick.set(l.id, {sa:r.startTag, sb:r.goalTag, pts:toPts(G1, r.cells, rPort(A, r.startTag), rPort(B, r.goalTag))});
+    return true;
+  };
+  order.forEach(route1);
+  // Rip-up and reroute with sides still free, so early links can move out of the way of later ones
+  for(let round = 0; round < 2; round++){
+    order.forEach(l => {
+      const old = cells1.get(l.id); if(!old) return;
+      const keep = pick.get(l.id);
+      rUnmark(G1, old);
+      if(!route1(l)){ rMark(G1, old); pick.set(l.id, keep); }
+    });
+  }
+
+  // Ports: spread the links sharing a side, ordered by where they go so they do not cross at the object
+  // Key = where the pass-1 route turns away from the side: links coming from the low end sit first,
+  // nearest turn outermost; straight links in the middle; links from the high end last, nearest turn outermost.
+  const groups = new Map();
+  order.forEach(l => {
+    const p = pick.get(l.id); if(!p) return;
+    [[l.from, p.sa, 'a', p.pts], [l.to, p.sb, 'b', p.pts.slice().reverse()]].forEach(([nid, side, end, pts]) => {
+      const k = nid + '|' + side; if(!groups.has(k)) groups.set(k, []);
+      const ax = (side === 'L' || side === 'R') ? 1 : 0, q0 = pts[0];
+      const turn = pts.find(q => Math.abs(q[ax]-q0[ax]) > 0.5);
+      let key;
+      if(!turn) key = 0;
+      else {
+        const dist = Math.abs(turn[1-ax]-q0[1-ax]);
+        key = turn[ax] < q0[ax] ? -1e6 + dist : 1e6 - dist;
+      }
+      groups.get(k).push({l, end, key});
+    });
+  });
+  const offs = new Map();
+  groups.forEach((arr, k) => {
+    const [nid, side] = k.split('|'), b = bodies.get(nid);
+    const span = (side === 'L' || side === 'R') ? b.sy : b.sx, n = arr.length;
+    const gap = n > 1 ? Math.min(16, 2*span/(n-1)) : 0;
+    arr.sort((p, q) => p.key - q.key).forEach((e, i) => offs.set(e.l.id + e.end, Math.round((i-(n-1)/2)*gap)));
+  });
+
+  // Pass 2: fixed, spread ports
+  const ports = new Map(), extra2 = [];
+  order.forEach(l => {
+    const p = pick.get(l.id); if(!p) return;
+    const pa = rPort(bodies.get(l.from), p.sa, offs.get(l.id+'a')), pb = rPort(bodies.get(l.to), p.sb, offs.get(l.id+'b'));
+    ports.set(l.id, {pa, pb});
+    extra2.push(pa, rStub(pa, p.sa), pb, rStub(pb, p.sb));
+  });
+  const G2 = rGrid([...bodies.values()], extra2);
+  const cellsOf = new Map();
+  const route2 = l => {
+    const p = pick.get(l.id), {pa, pb} = ports.get(l.id);
+    return rSearch(G2, [{idx:rIdx(G2, rStub(pa, p.sa)), dir:RSIDE_DIR[p.sa], tag:p.sa}],
+                       [{idx:rIdx(G2, rStub(pb, p.sb)), dir:ROPP[RSIDE_DIR[p.sb]], tag:p.sb}]);
+  };
+  order.forEach(l => {
+    if(!pick.get(l.id)) return;
+    const r = route2(l), {pa, pb} = ports.get(l.id);
+    if(r){ const mc = rWithPorts(G2, r.cells, pa, pb); rMark(G2, mc); cellsOf.set(l.id, mc); }
+  });
+  // Rip-up and reroute: each link is routed again knowing all the others (2 rounds)
+  for(let round = 0; round < 2; round++){
+    order.forEach(l => {
+      const old = cellsOf.get(l.id); if(!old) return;
+      rUnmark(G2, old);
+      const r = route2(l), {pa, pb} = ports.get(l.id);
+      const cells = r ? rWithPorts(G2, r.cells, pa, pb) : old;
+      rMark(G2, cells); cellsOf.set(l.id, cells);
+    });
+  }
+  order.forEach(l => {
+    const p = pick.get(l.id); if(!p) return;
+    const cells = cellsOf.get(l.id), {pa, pb} = ports.get(l.id);
+    routeCache.set(l.id, cells ? toPts(G2, cells, pa, pb) : p.pts);
+  });
+}
+function scheduleRoute(){
+  if(routeRaf || !useSmart()) return;
+  routeRaf = requestAnimationFrame(() => {
+    routeRaf = 0;
+    const before = routeSig;
+    routeAll();
+    if(routeSig === before) return;
+    routeQuiet = true;
+    try{ scenario.links.forEach(renderLink); } finally { routeQuiet = false; }
+    updateSelectionUI();
+  });
+}
+// Label on the longest segment, step badge at the middle of the path (both layouts)
+function routedLabel(pts, text, step, cls){
+  let li = 1, best = -1;
+  for(let i = 1; i < pts.length; i++){ const L = Math.hypot(pts[i][0]-pts[i-1][0], pts[i][1]-pts[i-1][1]); if(L > best){ best = L; li = i; } }
+  const lx = (pts[li][0]+pts[li-1][0])/2, ly = (pts[li][1]+pts[li-1][1])/2;
+  const vertical = Math.abs(pts[li][0]-pts[li-1][0]) < 1;
+  const label = text ? (vertical
+      ? `<text class="${cls}" x="${lx+9}" y="${ly+(step?24:4)}" text-anchor="start">${esc(text)}</text>`
+      : `<text class="${cls}" x="${lx}" y="${ly-(step?16:7)}" text-anchor="middle">${esc(text)}</text>`) : '';
+  const [mx, my] = polyMid(pts);
+  const badge = step ? `<g class="step-badge" transform="translate(${mx},${my})"><circle r="9"/><text>${esc(step)}</text></g>` : '';
+  return label + badge;
+}
+const ptsPath = pts => 'M' + pts.map(p => `${+p[0].toFixed(1)} ${+p[1].toFixed(1)}`).join('L');
 
 /* ---- Veeam connectors: right angles only, 1 pt, attached to the middle of the object ---- */
 function vLinkToken(c){
@@ -1292,26 +1638,16 @@ function polyMid(pts){
   }
   return pts[0];
 }
-function linkMarkupV(l, a, b, step){
-  const pts = vRoute(a, b);
-  const d = 'M' + pts.map(p => `${+p[0].toFixed(1)} ${+p[1].toFixed(1)}`).join('L');
+function linkMarkupV(l, a, b, step, routed){
+  const pts = routed || vRoute(a, b);
+  const d = ptsPath(pts);
   const stroke = V_STROKE[vLinkToken(l.color)];
   const dash = l.style==='dashed' ? 'stroke-dasharray="6 4"' : '';
   const arrows = l.arrows || 'one';
   const m1 = arrows==='both' ? 'marker-start="url(#varrow)"' : (arrows==='none' ? 'marker-start="url(#vdot)"' : '');
   const m2 = arrows==='none' ? 'marker-end="url(#vdot)"' : 'marker-end="url(#varrow)"';
-  // label: middle of the longest segment; step badge: middle of the whole path
-  let li = 0, best = -1;
-  for(let i=1;i<pts.length;i++){ const L = Math.hypot(pts[i][0]-pts[i-1][0], pts[i][1]-pts[i-1][1]); if(L > best){ best = L; li = i; } }
-  const lx = (pts[li][0]+pts[li-1][0])/2, ly = (pts[li][1]+pts[li-1][1])/2;
-  const vertical = Math.abs(pts[li][0]-pts[li-1][0]) < 1;
-  const label = l.label ? (vertical
-      ? `<text class="v-link-label" x="${lx+9}" y="${ly+(step?24:4)}" text-anchor="start">${esc(l.label)}</text>`
-      : `<text class="v-link-label" x="${lx}" y="${ly-(step?16:7)}" text-anchor="middle">${esc(l.label)}</text>`) : '';
-  const [mx, my] = polyMid(pts);
-  const badge = step ? `<g class="step-badge" transform="translate(${mx},${my})"><circle r="9"/><text>${esc(step)}</text></g>` : '';
   return `<path class="link-hit" d="${d}"/>
-    <path class="link-line" d="${d}" style="stroke:${stroke}" stroke-width="1.33" fill="none" ${dash} ${m1} ${m2}/>${label}${badge}`;
+    <path class="link-line" d="${d}" style="stroke:${stroke}" stroke-width="1.33" fill="none" ${dash} ${m1} ${m2}/>${routedLabel(pts, l.label, step, 'v-link-label')}`;
 }
 
 function refreshNode(n){ renderNode(n); scenario.links.filter(l=>l.from===n.id||l.to===n.id).forEach(renderLink); updateSelectionUI(); }
@@ -2330,6 +2666,12 @@ function setTheme(t){
 }
 document.querySelectorAll('#layoutSwitch button').forEach(b => b.addEventListener('click', () => setLayout(b.dataset.ly)));
 $('#btnTheme').addEventListener('click', () => setTheme(theme === 'dark' ? 'light' : 'dark'));
+function syncRouteBtn(){ $('#btnRoute').classList.toggle('off', scenario.routing !== 'smart'); }
+$('#btnRoute').addEventListener('click', () => {
+  scenario.routing = scenario.routing === 'smart' ? 'straight' : 'smart';
+  routeSig = ''; markDirty(); renderAll();
+  toast(scenario.routing === 'smart' ? 'Smart links on: connectors go around objects.' : 'Smart links off: straight connectors.');
+});
 $('#btnShowIp').addEventListener('click', () => {
   showIp = !showIp; localStorage.setItem('visulab.showip', showIp ? '1' : '0');
   $('#btnShowIp').classList.toggle('off', !showIp); renderAll();
