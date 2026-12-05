@@ -61,7 +61,7 @@
 
   /* ===== Layout ===== */
   main{flex:1; display:flex; min-height:0;}
-  .sidebar{width:230px; flex:none; background:var(--panel); border-right:1px solid var(--border); display:flex; flex-direction:column; min-height:0;}
+  .sidebar{width:230px; min-width:180px; max-width:560px; flex:none; background:var(--panel); border-right:1px solid var(--border); display:flex; flex-direction:column; min-height:0;}
   .sidebar h3, #propPanel h3{font-size:11px; text-transform:uppercase; letter-spacing:.6px; color:var(--muted); padding:10px 12px 6px;}
 
   /* Sections repliables */
@@ -72,10 +72,12 @@
   #palette.collapsed #palBody{display:none;}
   #historyPanel.collapsed{flex:0 0 auto; min-height:0;}
   #historyPanel.collapsed #scenList, #historyPanel.collapsed #folderHint, #historyPanel.collapsed #privacyNote{display:none !important;}
-  #propPanel.collapsed{width:36px; overflow:hidden;}
-  #propPanel.collapsed #propBody{display:none;}
-  #propPanel.collapsed .sec-head{padding-right:0; justify-content:center;}
-  #propPanel.collapsed .sec-head h3{display:none;}
+  /* Library width: drag the handle on its right edge (double-click = default width) */
+  #sideResize{width:6px; margin-left:-3px; margin-right:-3px; flex:none; cursor:col-resize; position:relative; z-index:6;}
+  #sideResize:hover, #sideResize.active{background:var(--green); opacity:.5;}
+  body.resizing, body.resizing *{cursor:col-resize !important; user-select:none !important;}
+  /* Properties panel: only shown while something is selected */
+  #propPanel.hidden{display:none;}
   .pal-cat{cursor:pointer; user-select:none;}
   .pal-cat:hover{color:var(--green);}
   .pal-cat .cat-arrow{display:inline-block; width:12px; font-size:9px;}
@@ -83,7 +85,7 @@
   /* Palette */
   #palette{flex:1.3; overflow-y:auto; border-bottom:1px solid var(--border); padding-bottom:8px;}
   .pal-cat{font-size:11px; font-weight:700; color:var(--green-text); padding:8px 12px 2px;}
-  .pal-grid{display:grid; grid-template-columns:repeat(3,1fr); gap:4px; padding:4px 8px;}
+  .pal-grid{display:grid; grid-template-columns:repeat(auto-fill,minmax(66px,1fr)); gap:4px; padding:4px 8px;}
   .pal-item{display:flex; flex-direction:column; align-items:center; gap:3px; padding:7px 2px 5px; border:1px solid transparent; border-radius:8px; cursor:grab; user-select:none;}
   .pal-item:hover{border-color:var(--green-mid); background:var(--green-light);}
   .pal-item svg{width:30px; height:30px;}
@@ -150,7 +152,6 @@
 
   /* ===== Properties panel ===== */
   #propPanel{width:250px; flex:none; background:var(--panel); border-left:1px solid var(--border); overflow-y:auto; padding-bottom:16px;}
-  #propPanel .empty{color:var(--muted); font-size:12.5px; padding:16px 14px; line-height:1.5;}
   .prop-group{padding:4px 14px;}
   .prop-group label{display:block; font-size:11px; font-weight:600; color:var(--muted); margin:9px 0 3px;}
   .prop-group input[type=text], .prop-group textarea, .prop-group select{width:100%; font-family:inherit; font-size:13px; color:var(--text); border:1px solid var(--border); border-radius:6px; padding:6px 8px; background:var(--field);}
@@ -240,6 +241,7 @@
       <div id="folderHint"></div>
     </div>
   </div>
+  <div id="sideResize" title="Drag to resize the library · double-click to reset"></div>
 
   <div id="canvasWrap">
     <svg id="svgCanvas" xmlns="http://www.w3.org/2000/svg">
@@ -275,9 +277,9 @@
     <div id="hintBar">Drag on empty space = multi-select (then align on the right) • Shift+click = add • Space+drag or middle-click = pan • Green handle = link • Alt+drag = duplicate • Ctrl+Z = undo</div>
   </div>
 
-  <div id="propPanel">
-    <div class="sec-head"><h3><span>Properties</span></h3><button id="tglProp" class="sec-toggle" title="Collapse/expand the panel">▸</button></div>
-    <div id="propBody"><div class="empty">Select an element on the canvas to edit its properties.</div></div>
+  <div id="propPanel" class="hidden">
+    <div class="sec-head"><h3><span>Properties</span></h3><button id="propClose" class="sec-toggle" title="Close (deselect)">✕</button></div>
+    <div id="propBody"></div>
   </div>
 </main>
 
@@ -1006,6 +1008,27 @@ function buildPalette(){
       grid.appendChild(el); grp.els.push([el, it.label, it.type]);
     });
   });
+}
+
+/* Library panel width (remembered) */
+function setupSideResize(){
+  const side = $('.sidebar'), h = $('#sideResize'), DEF = 230;
+  const setW = w => { side.style.width = Math.round(Math.min(560, Math.max(180, w))) + 'px'; };
+  const saved = +localStorage.getItem('visulab.sideW'); if(saved) setW(saved);
+  h.addEventListener('mousedown', e => {
+    if(e.button !== 0) return;
+    e.preventDefault();
+    const x0 = e.clientX, w0 = side.getBoundingClientRect().width;
+    h.classList.add('active'); document.body.classList.add('resizing');
+    const move = ev => setW(w0 + ev.clientX - x0);
+    const up = () => {
+      window.removeEventListener('mousemove', move); window.removeEventListener('mouseup', up);
+      h.classList.remove('active'); document.body.classList.remove('resizing');
+      localStorage.setItem('visulab.sideW', Math.round(side.getBoundingClientRect().width));
+    };
+    window.addEventListener('mousemove', move); window.addEventListener('mouseup', up);
+  });
+  h.addEventListener('dblclick', () => { setW(DEF); localStorage.removeItem('visulab.sideW'); });
 }
 
 /* Collapsible sections (state remembered) */
@@ -1965,8 +1988,8 @@ function updateSelectionUI(){
 
 function buildPropPanel(){
   const p = $('#propBody');
-  if(selected) { $('#propPanel').classList.remove('collapsed'); $('#tglProp').textContent='▸'; } // reopen on selection
-  if(!selected){ p.innerHTML = '<div class="empty">Select an element on the canvas to edit its properties.<br><br>Tip: drag on empty space to select multiple objects, Shift+click to add.</div>'; return; }
+  $('#propPanel').classList.toggle('hidden', !selected);
+  if(!selected){ p.innerHTML = ''; return; }
 
   if(selected.kind==='multi'){
     p.innerHTML = `<div class="prop-group">
@@ -2448,7 +2471,8 @@ syncLayoutUI();
 buildPalette();
 setupCollapse('tglPal','palette','visulab.col.pal','▾','▸');
 setupCollapse('tglHist','historyPanel','visulab.col.hist','▾','▸');
-setupCollapse('tglProp','propPanel','visulab.col.prop','▸','◂');
+$('#propClose').addEventListener('click', () => select(null));
+setupSideResize();
 applyView();
 restoreFolder().then(refreshList);
 updateFolderHint();

@@ -9,7 +9,8 @@ Open `visulab.html` in Chrome or Edge (single file, no installation, no dependen
 - **Library**: drag and drop Veeam components (VBR, Proxy, Repository…), hypervisors (ESXi, Hyper-V, Proxmox VE), infrastructure (VM, Kubernetes, Container, Database, immutable S3…), zones (Zone, Datacenter, Room) and shapes.
 - **Links**: drag from an object's green handle to another object.
 - **Smart links**: right-angle connectors that go around icons and captions, avoid crossing and overlapping other links, and spread links that share a side of an object. Always on in the Veeam layout; in Classic, toggle with the **⤷ Smart links** button (bottom right, saved in the scenario as `routing`). Links re-route live while you drag.
-- **Properties**: name, IP, role, OS, description, colors (right panel).
+- **Properties**: name, IP, role, OS, description, colors — the right panel opens when you click an object or link and closes when you click empty space (or ✕).
+- **Library width**: drag the library's right edge to resize it (more icons per row); double-click the edge to reset.
 - **Multi-select**: marquee drag or Shift+click, then align/distribute.
 - **Scenarios**: 📁 button to pick a working folder; direct JSON save (`Ctrl+S`), history in the left column, import/export.
 - **Privacy mode** (👁): hides the scenario list while screen sharing.
