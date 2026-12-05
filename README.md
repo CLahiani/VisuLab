@@ -29,3 +29,8 @@ The Veeam Technical Icons embedded in `visulab.html` are © Veeam Software, all 
 - `visulab.html` — the complete application (HTML/CSS/JS, dependency-free)
 
 Scenarios are saved as JSON files in the working folder chosen via the 📁 button — they stay local and are not versioned in this repository.
+
+## Credits
+
+- Chourouk Lahiani — author
+- Claude (Anthropic) — AI pair programmer (Veeam layout, dark mode, docs)
