@@ -22,7 +22,7 @@ Open `visulab.html` in Chrome or Edge (single file, no installation, no dependen
 
 ## Veeam icons — ownership notice
 
-The Veeam Technical Icons embedded in `visulab.html` are © Veeam Software, all rights reserved. They are the property of Veeam and are **not** covered by this project's MIT license. Do not publish or redistribute a build containing them outside Veeam. A build without the icon data block still works (Classic layout only; the Veeam layout is disabled).
+The Veeam Technical Icons embedded in `visulab.html` are © Veeam Software, all rights reserved. They are the property of Veeam and are **not** covered by this project's MIT license; they are used under the terms of Veeam's publicly available icon pack. A build without the icon data block still works (Classic layout only; the Veeam layout is disabled).
 
 ## Structure
 
