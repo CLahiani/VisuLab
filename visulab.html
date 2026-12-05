@@ -77,7 +77,13 @@
   #sideResize:hover, #sideResize.active{background:var(--green); opacity:.5;}
   body.resizing, body.resizing *{cursor:col-resize !important; user-select:none !important;}
   /* Properties panel: only shown while something is selected */
-  #propPanel.hidden{display:none;}
+  /* Slides in from the right (width animates so the canvas makes room); content stays during slide-out */
+  #propPanel{transition:width .22s ease, border-color .22s ease, visibility 0s;}
+  #propPanel > *{min-width:250px; transition:transform .22s ease, opacity .18s ease;}
+  #propPanel.hidden{width:0; border-left-color:transparent; overflow:hidden; visibility:hidden;
+    transition:width .22s ease, border-color .22s ease, visibility 0s linear .22s;}
+  #propPanel.hidden > *{transform:translateX(48px); opacity:0;}
+  @media (prefers-reduced-motion: reduce){ #propPanel, #propPanel > *, #propPanel.hidden{transition:none;} }
   .pal-cat{cursor:pointer; user-select:none;}
   .pal-cat:hover{color:var(--green);}
   .pal-cat .cat-arrow{display:inline-block; width:12px; font-size:9px;}
@@ -151,7 +157,7 @@
   .node text.pe{pointer-events:auto;}
 
   /* ===== Properties panel ===== */
-  #propPanel{width:250px; flex:none; background:var(--panel); border-left:1px solid var(--border); overflow-y:auto; padding-bottom:16px;}
+  #propPanel{width:250px; flex:none; background:var(--panel); border-left:1px solid var(--border); overflow-y:auto; overflow-x:hidden; padding-bottom:16px;}
   .prop-group{padding:4px 14px;}
   .prop-group label{display:block; font-size:11px; font-weight:600; color:var(--muted); margin:9px 0 3px;}
   .prop-group input[type=text], .prop-group textarea, .prop-group select{width:100%; font-family:inherit; font-size:13px; color:var(--text); border:1px solid var(--border); border-radius:6px; padding:6px 8px; background:var(--field);}
@@ -1989,7 +1995,7 @@ function updateSelectionUI(){
 function buildPropPanel(){
   const p = $('#propBody');
   $('#propPanel').classList.toggle('hidden', !selected);
-  if(!selected){ p.innerHTML = ''; return; }
+  if(!selected) return;   // content stays visible while the panel slides out; rebuilt on next selection
 
   if(selected.kind==='multi'){
     p.innerHTML = `<div class="prop-group">
