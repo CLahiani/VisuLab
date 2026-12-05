@@ -14,6 +14,16 @@ Open `visulab.html` in Chrome or Edge (single file, no installation, no dependen
 - **Presentation**: full-screen read-only mode (🎬), privacy mode (👁).
 - **Exports**: PNG/SVG image, and 🚀 Provisioning → KVM/libvirt bash script (cloud-init) or a detailed Markdown runbook.
 
+## Layouts & dark mode
+
+- **Classic | Veeam** switch (header): same scenario, two renderings. *Veeam* follows the Technical Diagrams guideline (Veeam Technical Icons, right-angle 1 pt connectors, areas with 3 styles, numbered steps, captions under icons).
+- Scenario JSON files are interchangeable between both views: `type` is always a Classic type, the optional `vIcon` holds the exact Veeam icon, and `view` remembers the last layout. Provisioning works from either view.
+- 🌙/☀️ button: dark mode for the whole application (exports are always rendered in light).
+
+## Veeam icons — ownership notice
+
+The Veeam Technical Icons embedded in `visulab.html` are © Veeam Software, all rights reserved. They are the property of Veeam and are **not** covered by this project's MIT license. Do not publish or redistribute a build containing them outside Veeam. A build without the icon data block still works (Classic layout only; the Veeam layout is disabled).
+
 ## Structure
 
 - `visulab.html` — the complete application (HTML/CSS/JS, dependency-free)
